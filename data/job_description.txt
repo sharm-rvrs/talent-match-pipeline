@@ -1,0 +1,26 @@
+Automation Specialist (Full Time, Remote)
+
+We're a small staffing and back office support company with about 40 people. Most of our recruiting, onboarding and reporting still runs on spreadsheets and email, and we want someone who can automate the repetitive parts.
+
+What you'll do
+- Build and maintain automations for our recruitment, HR and operations teams
+- Connect the tools we already use (Google Workspace, Airtable, Slack, our ATS)
+- Use AI models to help with screening, summaries and reports
+- Fix things when an automation breaks
+- Write simple guides so the team knows how each workflow works
+
+Must have
+- At least 2 years of experience building automations for a business
+- Hands on experience with n8n, Make or Zapier
+- Has called an AI API (OpenAI, Claude or Gemini) from a workflow or code
+- Can write basic Python or JavaScript
+- Has worked with REST APIs and webhooks
+- Good written English
+
+Nice to have
+- Airtable or Google Sheets as a database
+- Recruitment or HR experience
+- Logging and error alerts for automations
+- Some SQL
+
+Schedule: Monday to Friday, 8 hours, with some overlap with US Eastern time.

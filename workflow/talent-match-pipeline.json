@@ -1,0 +1,529 @@
+{
+  "name": "Talent Match Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Apply: Automation Specialist",
+        "formDescription": "Submit your details and paste your resume below.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Full Name",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Email",
+              "fieldType": "email",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Phone"
+            },
+            {
+              "fieldLabel": "Resume",
+              "fieldType": "textarea",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.8,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a45fceea-6f09-42dc-af60-db1dc9b1bf6a",
+      "name": "On form submission",
+      "webhookId": "b190b909-5dd2-4d8d-a152-5782c40b98f2"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "09cc3235-e4da-4782-81bb-c463dd95b2bd",
+              "name": "job_description",
+              "value": "Automation Specialist (Full Time, Remote)\n\nMust have\n- At least 2 years of experience building automations for a business\n- Hands on experience with n8n, Make or Zapier\n- Has called an AI API (OpenAI, Claude or Gemini) from a workflow or code\n- Can write basic Python or JavaScript\n- Has worked with REST APIs and webhooks\n- Good written English\n\nNice to have\n- Airtable or Google Sheets as a database\n- Recruitment or HR experience\n- Logging and error alerts for automations\n- Some SQL",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "efef1ba3-2d6e-4504-96db-120701ef86a7",
+      "name": "Job Description"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reads the applicant from the form and the job description from the previous node.\n// Removes name, email and phone so the AI only sees a candidate ID and the redacted resume.\nconst form = $('On form submission').first().json;\nconst jobDescription = $('Job Description').first().json.job_description;\n\nconst escape = (s) => s.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\n\nconst name = (form['Full Name'] || '').trim();\nconst email = (form['Email'] || '').trim();\nconst phone = (form['Phone'] || '').trim();\nlet resume = form['Resume'] || '';\n\nresume = resume.replace(/[\\w.+-]+@[\\w-]+\\.[\\w.]+/g, '[EMAIL]');\n// Phone numbers like 0917 555 0142, +63 917 555 0142 or (0917) 555.0142. Does not match year ranges like 2019-2021.\nresume = resume.replace(/(\\+?\\d{1,3}[\\s.-]?)?\\(?\\d{3,4}\\)?[\\s.-]?\\d{3}[\\s.-]?\\d{4}/g, '[PHONE]');\n// Also remove the exact phone number from the form, whatever separators the resume uses.\nconst phoneDigits = phone.replace(/\\D/g, '');\nif (phoneDigits.length >= 7) {\n  resume = resume.replace(new RegExp(phoneDigits.split('').join('[\\\\s().+-]*'), 'g'), '[PHONE]');\n}\nfor (const part of name.split(/\\s+/).filter((p) => p.length > 1)) {\n  resume = resume.replace(new RegExp(escape(part), 'gi'), '[NAME]');\n}\n\nreturn [{\n  json: {\n    candidate_id: 'C' + Date.now().toString().slice(-6),\n    name,\n    email,\n    phone,\n    job_description: jobDescription,\n    resume_redacted: resume,\n    resume_is_short: resume.trim().split(/\\s+/).length < 40,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "a09cd4f3-0e4b-4230-9b36-33a15222dc75",
+      "name": "Prepare and Redact"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds the request for the AI. Temperature 0 keeps answers consistent between runs.\nconst d = $input.first().json;\n\nconst system = `You are a recruitment screening assistant. You check a resume against each requirement in a job description and return JSON only.\n\nRules:\n- Go through every requirement in the job description, in order. Mark each one \"must\" or \"nice\" based on its section.\n- met = true only if the resume directly shows it. evidence must be a short quote copied from the resume.\n- met = false if the resume does not show it. evidence = \"\".\n- met = null if a resume cannot prove it either way (for example communication or language skills). evidence = \"\".\n- The evidence must show the exact thing the requirement asks for. Related or weaker experience is met = false. Examples: chatting with ChatGPT is not calling an AI API; training new hires is not recruitment or HR experience; updating a spreadsheet is not using it as a database for automations.\n- For years of experience, count only roles where the person built automations, using the dates in the resume.\n- missing_information is only for basic facts absent from the resume: job titles, employers, dates, or tools used.\n- Judge only job-related skills and experience. Ignore name, gender, age, nationality, school prestige and employment gaps.\n- Do not give an overall score and never recommend rejecting anyone. A human decides.\n\nReturn exactly this JSON shape:\n{\n  \"requirements\": [{\"requirement\": string, \"type\": \"must\" or \"nice\", \"met\": true or false or null, \"evidence\": string}],\n  \"skills_found\": [string],\n  \"years_experience_estimate\": number,\n  \"missing_information\": [string],\n  \"recruiter_summary\": \"2 to 3 sentences for a recruiter\"\n}`;\n\nconst user = `JOB DESCRIPTION:\n${d.job_description}\n\nRESUME (candidate ${d.candidate_id}, personal details removed):\n${d.resume_redacted}`;\n\nreturn [{\n  json: {\n    ...d,\n    groq_body: {\n      model: 'openai/gpt-oss-120b',\n      temperature: 0,\n      response_format: { type: 'json_object' },\n      messages: [\n        { role: 'system', content: system },\n        { role: 'user', content: user },\n      ],\n    },\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "a2701a41-dc2a-4afb-baab-4136b2ca8ce7",
+      "name": "Build Prompt"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.groq_body) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        0
+      ],
+      "id": "4c5bb5e8-8e44-494f-b55f-a8f8902d93f2",
+      "name": "Groq AI",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "1DqrX7VH0NNQ2lh1",
+          "name": "Groq API"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Checks the AI's per-requirement judgments, then the code calculates the score.\n// Must-haves are worth 3 points, nice-to-haves 1 point. Requirements a resume\n// can't prove (met = null) are left out of the score and flagged for a human.\n// There is no reject status: a human always decides.\nconst meta = $('Build Prompt').first().json;\nconst res = $input.first().json;\n\nlet ai = null;\nlet error = '';\n\ntry {\n  ai = JSON.parse(res.choices?.[0]?.message?.content ?? '');\n} catch (e) {\n  error = 'AI returned invalid JSON: ' + e.message;\n}\nif (!ai && !error) error = 'AI returned an empty result';\n\nconst toObj = (x) => {\n  if (typeof x !== 'string') return x;\n  try { return JSON.parse(x); } catch { return null; }\n};\n\nlet score = null;\nlet met = [], notMet = [], humanCheck = [];\n\nif (!error) {\n  const listsOk = ['requirements', 'skills_found', 'missing_information'].every((k) => Array.isArray(ai[k]));\n  const yearsOk = typeof ai.years_experience_estimate === 'number';\n  const summaryOk = typeof ai.recruiter_summary === 'string' && ai.recruiter_summary.trim() !== '';\n\n  if (!listsOk) error = 'AI output is missing a list field';\n  else if (!yearsOk) error = 'years_experience_estimate is not a number';\n  else if (!summaryOk) error = 'recruiter_summary is empty';\n  else {\n    const reqs = ai.requirements.map(toObj).filter((r) => r && r.requirement && ['must', 'nice'].includes(r.type));\n    // Every \"- \" line in the job description is one requirement. The AI must judge all of them.\n    const jdCount = (meta.job_description.match(/^- /gm) || []).length;\n    if (reqs.length !== jdCount) error = `AI judged ${reqs.length} of ${jdCount} requirements`;\n\n    for (const r of reqs) {\n      const hasEvidence = typeof r.evidence === 'string' && r.evidence.trim() !== '';\n      if (r.met === true && hasEvidence) met.push(r);\n      else if (r.met === null) humanCheck.push(r);\n      else notMet.push(r); // false, or \"true\" without evidence\n    }\n\n    const weight = (r) => (r.type === 'must' ? 3 : 1);\n    const possible = [...met, ...notMet].reduce((s, r) => s + weight(r), 0);\n    const earned = met.reduce((s, r) => s + weight(r), 0);\n    score = possible > 0 ? Math.round((earned / possible) * 100) : 0;\n  }\n}\n\nlet status;\nif (error) status = 'PROCESSING_FAILED_REVIEW';\nelse if (meta.resume_is_short || met.length + notMet.length === 0 || (ai.missing_information.length >= 3 && met.length < 2)) status = 'INFO_NEEDED';\nelse if (score >= 75) status = 'PRIORITY_REVIEW';\nelse if (score >= 45) status = 'STANDARD_REVIEW';\nelse status = 'LOW_MATCH_REVIEW';\n\nconst ok = !error;\nconst label = (r) => `${r.requirement} (${r.type === 'must' ? 'must have' : 'nice to have'})`;\n\nreturn [{\n  json: {\n    'Candidate ID': meta.candidate_id,\n    'Name': meta.name,\n    'Email': meta.email,\n    'Match Score': ok ? score : null,\n    'Status': status,\n    'Skills Found': ok ? ai.skills_found.join(', ') : '',\n    'Evidence': ok ? met.map((r) => `${label(r)}: ${r.evidence}`).join('\\n') : '',\n    'Missing Qualifications': ok ? notMet.map(label).join('\\n') : '',\n    'Missing Information': ok\n      ? [...ai.missing_information, ...humanCheck.map((r) => `Human check needed: ${r.requirement}`)].join('\\n')\n      : '',\n    'Recruiter Summary': ok ? ai.recruiter_summary : '',\n    'Error': error,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "f1ae43b8-daf4-48d6-b03f-17945c8a49eb",
+      "name": "Validate and Flag"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "appmmNKm3RkpwWD0p",
+          "mode": "list",
+          "cachedResultName": "Talent Match",
+          "cachedResultUrl": "https://airtable.com/appmmNKm3RkpwWD0p"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblWuvBRSKIWTz5wv",
+          "mode": "list",
+          "cachedResultName": "Applicants",
+          "cachedResultUrl": "https://airtable.com/appmmNKm3RkpwWD0p/tblWuvBRSKIWTz5wv"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "PRIORITY_REVIEW",
+                  "value": "PRIORITY_REVIEW"
+                },
+                {
+                  "name": "STANDARD_REVIEW",
+                  "value": "STANDARD_REVIEW"
+                },
+                {
+                  "name": "LOW_MATCH_REVIEW",
+                  "value": "LOW_MATCH_REVIEW"
+                },
+                {
+                  "name": "INFO_NEEDED",
+                  "value": "INFO_NEEDED"
+                },
+                {
+                  "name": "PROCESSING_FAILED_REVIEW",
+                  "value": "PROCESSING_FAILED_REVIEW"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Candidate ID",
+              "displayName": "Candidate ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Match Score",
+              "displayName": "Match Score",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Skills Found",
+              "displayName": "Skills Found",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Evidence",
+              "displayName": "Evidence",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Missing Qualifications",
+              "displayName": "Missing Qualifications",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Missing Information",
+              "displayName": "Missing Information",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Recruiter Summary",
+              "displayName": "Recruiter Summary",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Error",
+              "displayName": "Error",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Processed At",
+              "displayName": "Processed At",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1344,
+        0
+      ],
+      "id": "24d57d39-28f8-4b6a-a552-8250fd48a6ae",
+      "name": "Save to Tracker",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "j4EFry3WSNYI0dm9",
+          "name": "Airtable Personal Access Token account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Runs when the AI call fails twice (timeout, rate limit, bad key, server error).\n// Still saves the candidate so nobody is dropped, and marks them for human review.\nconst meta = $('Build Prompt').first().json;\nconst err = $input.first().json.error;\nconst message = typeof err === 'string' ? err : (err?.message || JSON.stringify(err) || 'Unknown AI error');\n\nreturn [{\n  json: {\n    'Candidate ID': meta.candidate_id,\n    'Name': meta.name,\n    'Email': meta.email,\n    'Status': 'PROCESSING_FAILED_REVIEW',\n    'Error': 'AI step failed after retry: ' + message,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        208
+      ],
+      "id": "c96e44c0-3973-4a19-9ba4-3ed265ede8e3",
+      "name": "Handle AI Failure"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "252dd32f-ff88-4555-9c72-37ac027c3af0",
+              "leftValue": "={{ $json.fields.Status }}",
+              "rightValue": "PROCESSING_FAILED_REVIEW",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1584,
+        -80
+      ],
+      "id": "bf8780b8-4dbe-43df-a5fc-bf7b3c20fbde",
+      "name": "Failed?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Alert stub. In production this becomes an email or Slack message to the recruiter.\nreturn $input.all().map((item) => {\n  const f = item.json.fields || item.json;\n  const text = `ALERT: candidate ${f['Candidate ID'] || 'unknown'} needs manual review. ${f['Error'] || ''}`;\n  console.log(text);\n  return { json: { alert_sent: true, alert_message: text } };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1808,
+        96
+      ],
+      "id": "b4c0a556-9b43-427f-b35e-7d6c1de46ff7",
+      "name": "Send Alert"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Job Description",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Job Description": {
+      "main": [
+        [
+          {
+            "node": "Prepare and Redact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare and Redact": {
+      "main": [
+        [
+          {
+            "node": "Build Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Prompt": {
+      "main": [
+        [
+          {
+            "node": "Groq AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq AI": {
+      "main": [
+        [
+          {
+            "node": "Validate and Flag",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle AI Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and Flag": {
+      "main": [
+        [
+          {
+            "node": "Save to Tracker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle AI Failure": {
+      "main": [
+        [
+          {
+            "node": "Save to Tracker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Tracker": {
+      "main": [
+        [
+          {
+            "node": "Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failed?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "5264d813-7166-4b5e-9510-436557e1c465",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "7348e71603b696067c98a45708d32249e4a57f44a2c58252bed0c4d3a15c1f61"
+  },
+  "nodeGroups": [],
+  "id": "S7XLIL7A4IUr980z",
+  "tags": []
+}

@@ -1,0 +1,36 @@
+candidate_id,name,email,phone,resume_text
+C001,Maria Santos,maria.santos@example.com,0917 555 0142,"MARIA SANTOS | Quezon City
+
+Automation Developer, Northpoint Outsourcing (Mar 2022 to present)
+- Built and maintain around 25 n8n workflows for HR, payroll and client reporting
+- Made an applicant screening flow: Google Form to OpenAI API to Google Sheets, cut first pass screening from 2 days to half a day
+- Wrote small Python scripts for data cleanup and a few JavaScript functions inside n8n
+- Connected our ATS and HubSpot through their REST APIs and webhooks
+- Added retry steps and Slack alerts when a workflow fails
+
+Operations Analyst, Brightdesk Inc. (Jun 2020 to Feb 2022)
+- Built Zapier and Make automations for onboarding emails and ticket routing
+- Kept the team's Airtable base and wrote SQL queries for monthly reports
+
+Skills: n8n, Make, Zapier, Python, JavaScript, OpenAI API, Airtable, Google Sheets, SQL, REST APIs
+Education: BS Information Technology"
+C002,Daniel Reyes,daniel.reyes@example.com,0928 555 0187,"DANIEL REYES | Cebu City
+
+Automation Associate, Lumen Realty Group (Jan 2025 to present)
+- Set up Zapier zaps for lead intake from Facebook forms to Google Sheets
+- Automated follow up emails for new leads
+- Wrote some Google Apps Script (JavaScript) to clean up sheet data
+
+Sales Operations Assistant, Lumen Realty Group (Jun 2024 to Dec 2024)
+- Updated the sales tracker in Google Sheets every day
+- Used ChatGPT to draft email templates for the sales team
+- Trained 3 new hires on our CRM
+
+Skills: Zapier, Google Sheets, Google Apps Script, ChatGPT, basic HTML
+Currently taking an online Python course"
+C003,Alex Cruz,alex.cruz@example.com,,"Alex Cruz
+
+IT support for a few years. Interested in getting into automation and AI.
+Hardworking, fast learner, good with computers and people.
+
+References available on request."
